@@ -32,6 +32,17 @@ namespace roofer::reconstruction {
     float fp_extension = 0.0;
     bool insert_with_snap = false;
     bool insert_lines = true;
+    // Snap the endpoints of hip/valley (plane-intersection) lines onto a nearby
+    // footprint corner, so they terminate exactly at the corner instead of
+    // carving a sliver ("ear") near the eave.
+    bool snap_hips_to_fp_corners = true;
+    // Gate 1: only snap when the hip endpoint is within this distance (m) of the
+    // corner.
+    float hip_corner_snap_dist = 0.5;
+    // Gate 2: only snap toward corners whose two incident footprint edges are
+    // both at least this long (m), to avoid snapping to vertices of
+    // curved/jagged walls approximated by many short segments.
+    float hip_corner_min_edge_length = 1.5;
   };
 
   struct ArrangementBuilderInterface {
@@ -43,6 +54,7 @@ namespace roofer::reconstruction {
     virtual void compute(
         Arrangement_2& arrangement, LinearRing& footprint,
         std::vector<EPECK::Segment_2>& input_edges,
+        const std::vector<bool>& input_edge_is_intersection = {},
         ArrangementBuilderConfig config = ArrangementBuilderConfig()) = 0;
   };
 

@@ -99,6 +99,8 @@ namespace roofer::reconstruction {
                           float(CGAL::to_double(segment.target().y())), 0};
             regularised_edges.push_back(new_seg);
             exact_regularised_edges.push_back(segment);
+            // these are the (unmerged) priority-2 plane-intersection lines
+            exact_regularised_is_intersection.push_back(true);
           }
         } else {
           // compute mean line with small extensions on both ends
@@ -113,6 +115,9 @@ namespace roofer::reconstruction {
                         float(CGAL::to_double(segment.target().y())), 0};
           regularised_edges.push_back(new_seg);
           exact_regularised_edges.push_back(segment);
+          // the cluster's representative segment is an intersection line only if
+          // its highest-priority contributing line is a plane-intersection line
+          exact_regularised_is_intersection.push_back(max_priority == 2);
         }
       }
       // output("angle_cluster_id").set(angle_cluster_ids);

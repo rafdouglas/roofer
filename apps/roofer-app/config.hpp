@@ -169,6 +169,9 @@ struct RooferConfig {
   float thres_alpha = 0.250000;
   float thres_reg_line_dist = 0.800000;
   float thres_reg_line_ext = 3.000000;
+  bool snap_hips_to_fp_corners = true;
+  float hip_corner_snap_dist = 0.500000;
+  float hip_corner_min_edge_length = 1.500000;
 
   // output attribute names
   std::string a_success = "rf_success";
@@ -548,6 +551,25 @@ struct RooferConfigHandler {
         "fallback to LoD 1.1 extrusion. This plane count is a deterministic "
         "complexity cutoff that bounds reconstruction time per building.",
         cfg_.lod11_fallback_planes, {check::HigherThan<int>(0)});
+    reconstruction.add(
+        "snap-hips-to-fp-corners",
+        "Snap the endpoints of hip/valley lines (where two roof planes meet) "
+        "onto a nearby footprint corner, so they terminate exactly at the "
+        "corner instead of carving a sliver ('ear') near the eave. Gated by "
+        "--hip-corner-snap-dist and --hip-corner-min-edge-length.",
+        cfg_.snap_hips_to_fp_corners);
+    reconstruction.add(
+        "hip-corner-snap-dist",
+        "Gate 1 for hip-to-corner snapping: only snap when the hip endpoint is "
+        "within this distance (in meters) of the footprint corner.",
+        cfg_.hip_corner_snap_dist, {check::HigherThan<float>(0)});
+    reconstruction.add(
+        "hip-corner-min-edge-length",
+        "Gate 2 for hip-to-corner snapping: only snap toward corners whose two "
+        "incident footprint edges are both at least this long (in meters). "
+        "Prevents snapping to vertices of curved/jagged walls approximated by "
+        "many short segments.",
+        cfg_.hip_corner_min_edge_length, {check::HigherThan<float>(0)});
 
     output.add("tiling", "Enable or disable output tiling.", _tiling);
     output.add("tilesize", "Tilesize for rectangular output tiles in meters.",

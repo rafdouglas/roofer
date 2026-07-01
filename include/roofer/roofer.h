@@ -141,6 +141,27 @@ namespace roofer {
     float thres_reg_line_ext = 3.000000;
     // lod1_extrude_to_max=false
 
+    /**
+     * @brief Snap the endpoints of hip/valley (plane-intersection) lines onto a
+     * nearby footprint corner, so they terminate exactly at the corner instead
+     * of carving a sliver ("ear") near the eave. Set to false to disable.
+     */
+    bool snap_hips_to_fp_corners = true;
+
+    /**
+     * @brief Gate 1 for hip-to-corner snapping: only snap when the hip endpoint
+     * is within this distance of the footprint corner. Unit: meters.
+     */
+    float hip_corner_snap_dist = 0.500000;
+
+    /**
+     * @brief Gate 2 for hip-to-corner snapping: only snap toward corners whose
+     * two incident footprint edges are both at least this long. Prevents
+     * snapping to vertices of curved/jagged walls approximated by many short
+     * segments. Unit: meters.
+     */
+    float hip_corner_min_edge_length = 1.500000;
+
     bool is_valid() {
       return (complexity_factor >= 0 && complexity_factor <= 1.0) &&
                  lod == 12 ||
@@ -260,8 +281,12 @@ namespace roofer {
       Arrangement_2 arrangement;
       auto ArrangementBuilder =
           roofer::reconstruction::createArrangementBuilder();
-      ArrangementBuilder->compute(arrangement, linear_ring,
-                                  LineRegulariser->exact_regularised_edges);
+      ArrangementBuilder->compute(
+          arrangement, linear_ring, LineRegulariser->exact_regularised_edges,
+          LineRegulariser->exact_regularised_is_intersection,
+          {.snap_hips_to_fp_corners = cfg.snap_hips_to_fp_corners,
+           .hip_corner_snap_dist = cfg.hip_corner_snap_dist,
+           .hip_corner_min_edge_length = cfg.hip_corner_min_edge_length});
 
       auto ArrangementOptimiser =
           roofer::reconstruction::createArrangementOptimiser();

@@ -35,6 +35,11 @@ namespace roofer::reconstruction {
 
   struct LineRegulariserInterface {
     std::vector<EPECK::Segment_2> exact_regularised_edges;
+    // Parallel to exact_regularised_edges: marks which output segments originate
+    // from plane-intersection lines (hips/ridges/valleys, priority 2) as opposed
+    // to detected plane-boundary edges. Used downstream to snap hips to footprint
+    // corners.
+    std::vector<bool> exact_regularised_is_intersection;
     std::vector<Segment> regularised_edges;
 
     // add_input("edge_segments", {typeid(SegmentCollection),

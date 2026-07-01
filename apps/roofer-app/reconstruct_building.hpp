@@ -502,8 +502,13 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
     roofer::Arrangement_2 arrangement;
     auto ArrangementBuilder =
         roofer::reconstruction::createArrangementBuilder();
-    ArrangementBuilder->compute(arrangement, building.footprint,
-                                LineRegulariser->exact_regularised_edges);
+    ArrangementBuilder->compute(
+        arrangement, building.footprint,
+        LineRegulariser->exact_regularised_edges,
+        LineRegulariser->exact_regularised_is_intersection,
+        {.snap_hips_to_fp_corners = cfg->snap_hips_to_fp_corners,
+         .hip_corner_snap_dist = cfg->hip_corner_snap_dist,
+         .hip_corner_min_edge_length = cfg->hip_corner_min_edge_length});
     timings["ArrangementBuilder"] =
         std::chrono::high_resolution_clock::now() - t0;
     // logger.debug("Completed ArrangementBuilder");

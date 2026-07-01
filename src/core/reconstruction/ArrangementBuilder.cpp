@@ -286,9 +286,75 @@ namespace roofer::reconstruction {
                             segment.target() + lv * extension));
     }
 
+    // Collect footprint vertices that are "genuine" corners: both incident
+    // edges are at least min_edge_length long. These are the only corners a hip
+    // is allowed to snap to (rejects vertices of curved/jagged walls made of
+    // many short segments).
+    static void collect_eligible_corners(const LinearRing& footprint_,
+                                         float min_edge_length,
+                                         std::vector<Point_2>& corners) {
+      double min_len_sq = double(min_edge_length) * double(min_edge_length);
+      auto add_ring = [&](const vec3f& ring) {
+        size_t n = ring.size();
+        if (n < 3) return;
+        for (size_t i = 0; i < n; ++i) {
+          const auto& prev = ring[(i + n - 1) % n];
+          const auto& cur = ring[i];
+          const auto& next = ring[(i + 1) % n];
+          double dx0 = double(cur[0]) - double(prev[0]);
+          double dy0 = double(cur[1]) - double(prev[1]);
+          double dx1 = double(next[0]) - double(cur[0]);
+          double dy1 = double(next[1]) - double(cur[1]);
+          if ((dx0 * dx0 + dy0 * dy0) >= min_len_sq &&
+              (dx1 * dx1 + dy1 * dy1) >= min_len_sq) {
+            corners.emplace_back(cur[0], cur[1]);
+          }
+        }
+      };
+      add_ring(footprint_);
+      for (const auto& hole : footprint_.interior_rings()) add_ring(hole);
+    }
+
+    // For an intersection (hip/valley) segment, snap each endpoint onto a nearby
+    // eligible corner when (gate 1) the endpoint is within snap_dist of the
+    // corner AND the corner lies close to the segment's supporting line (so the
+    // hip genuinely aims at that corner, not one merely off to the side).
+    static Segment_2 snap_to_corners(const Segment_2& segment,
+                                     const std::vector<Point_2>& corners,
+                                     float snap_dist) {
+      if (corners.empty()) return segment;
+      double snap_dist_sq = double(snap_dist) * double(snap_dist);
+      EPECK::Line_2 line(segment.source(), segment.target());
+      auto snap_endpoint = [&](const Point_2& e, Point_2& out) -> bool {
+        double best = snap_dist_sq;
+        bool found = false;
+        for (const auto& c : corners) {
+          double d_line = CGAL::to_double(CGAL::squared_distance(c, line));
+          if (d_line > snap_dist_sq) continue;
+          double d = CGAL::to_double(CGAL::squared_distance(e, c));
+          if (d < best) {
+            best = d;
+            out = c;
+            found = true;
+          }
+        }
+        return found;
+      };
+      Point_2 s = segment.source();
+      Point_2 t = segment.target();
+      Point_2 snapped;
+      if (snap_endpoint(s, snapped)) s = snapped;
+      if (snap_endpoint(t, snapped)) {
+        // avoid collapsing the segment onto a single point
+        if (snapped != s) t = snapped;
+      }
+      return Segment_2(s, t);
+    }
+
    public:
     void compute(Arrangement_2& arrangement, LinearRing& footprint_,
                  std::vector<EPECK::Segment_2>& input_edges,
+                 const std::vector<bool>& input_edge_is_intersection,
                  ArrangementBuilderConfig cfg) override {
       typedef CGAL::Polygon_2<EPECK> Polygon_2;
       typedef CGAL::Polygon_with_holes_2<EPECK> Polygon_with_holes_2;
@@ -346,9 +412,22 @@ namespace roofer::reconstruction {
         int arr_complexity = input_edges.size();
         // output("arr_complexity").set(arr_complexity);
 
+        // precompute the footprint corners that hips are allowed to snap to
+        std::vector<Point_2> eligible_corners;
+        if (cfg.snap_hips_to_fp_corners) {
+          collect_eligible_corners(footprint_, cfg.hip_corner_min_edge_length,
+                                   eligible_corners);
+        }
+
         // if (lines_term.is_connected_type(typeid(linereg::Segment_2))) {
         for (size_t i = 0; i < input_edges.size(); ++i) {
-          auto& s = input_edges[i];
+          Segment_2 s = input_edges[i];
+          // snap hip/valley (intersection) lines onto a nearby footprint corner
+          if (cfg.snap_hips_to_fp_corners &&
+              i < input_edge_is_intersection.size() &&
+              input_edge_is_intersection[i]) {
+            s = snap_to_corners(s, eligible_corners, cfg.hip_corner_snap_dist);
+          }
           if (cfg.insert_with_snap)
             arr_insert(arrangement, s, cfg.dist_threshold_exp);
           else {
