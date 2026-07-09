@@ -144,9 +144,11 @@ namespace roofer {
     /**
      * @brief Snap the endpoints of hip/valley (plane-intersection) lines onto a
      * nearby footprint corner, so they terminate exactly at the corner instead
-     * of carving a sliver ("ear") near the eave. Set to false to disable.
+     * of carving a sliver ("ear") near the eave. Off by default: non-monotonic
+     * (can open new gaps on complex footprints); the monotonic
+     * extend_planes_to_fp fix supersedes it for ears. Set true to opt in.
      */
-    bool snap_hips_to_fp_corners = true;
+    bool snap_hips_to_fp_corners = false;
 
     /**
      * @brief Gate 1 for hip-to-corner snapping: only snap when the hip endpoint
@@ -161,6 +163,16 @@ namespace roofer {
      * segments. Unit: meters.
      */
     float hip_corner_min_edge_length = 1.500000;
+
+    /**
+     * @brief Extend roof planes out to the footprint boundary: forbid
+     * ground/background labels on no-data faces touching the footprint edge so
+     * the graph-cut keeps them with their neighbouring roof plane instead of
+     * ejecting them as ground. Eliminates thin "ear" slivers between an inset
+     * eave line and the true footprint edge. Monotonic: only fills toward the
+     * footprint, never retreats a facet. Set to false to disable.
+     */
+    bool extend_planes_to_fp = true;
 
     bool is_valid() {
       return (complexity_factor >= 0 && complexity_factor <= 1.0) &&
@@ -286,7 +298,8 @@ namespace roofer {
           LineRegulariser->exact_regularised_is_intersection,
           {.snap_hips_to_fp_corners = cfg.snap_hips_to_fp_corners,
            .hip_corner_snap_dist = cfg.hip_corner_snap_dist,
-           .hip_corner_min_edge_length = cfg.hip_corner_min_edge_length});
+           .hip_corner_min_edge_length = cfg.hip_corner_min_edge_length,
+           .line_extension = cfg.thres_reg_line_ext});
 
       auto ArrangementOptimiser =
           roofer::reconstruction::createArrangementOptimiser();
@@ -296,7 +309,8 @@ namespace roofer {
           PlaneDetector_ground->pts_per_roofplane,
           {.data_multiplier = cfg.complexity_factor,
            .smoothness_multiplier = (1 - cfg.complexity_factor),
-           .use_ground = cfg.clip_ground});
+           .use_ground = cfg.clip_ground,
+           .extend_planes_to_fp = cfg.extend_planes_to_fp});
 
       auto ArrangementDissolver =
           roofer::reconstruction::createArrangementDissolver();

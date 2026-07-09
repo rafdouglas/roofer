@@ -169,9 +169,10 @@ struct RooferConfig {
   float thres_alpha = 0.250000;
   float thres_reg_line_dist = 0.800000;
   float thres_reg_line_ext = 3.000000;
-  bool snap_hips_to_fp_corners = true;
+  bool snap_hips_to_fp_corners = false;
   float hip_corner_snap_dist = 0.500000;
   float hip_corner_min_edge_length = 1.500000;
+  bool extend_planes_to_fp = true;
 
   // output attribute names
   std::string a_success = "rf_success";
@@ -570,6 +571,15 @@ struct RooferConfigHandler {
         "Prevents snapping to vertices of curved/jagged walls approximated by "
         "many short segments.",
         cfg_.hip_corner_min_edge_length, {check::HigherThan<float>(0)});
+    reconstruction.add(
+        "extend-planes-to-fp",
+        "Extend roof planes out to the footprint boundary: forbid "
+        "ground/background labels on no-data faces touching the footprint edge "
+        "so the graph-cut keeps them with their neighbouring roof plane instead "
+        "of ejecting them as ground. Eliminates thin 'ear' slivers between an "
+        "inset eave line and the true footprint edge. Monotonic (only fills "
+        "toward the footprint, never retreats a facet).",
+        cfg_.extend_planes_to_fp);
 
     output.add("tiling", "Enable or disable output tiling.", _tiling);
     output.add("tilesize", "Tilesize for rectangular output tiles in meters.",

@@ -22,6 +22,10 @@
 #include <CGAL/Polygon_2.h>
 #include <CGAL/Polygon_with_holes_2.h>
 
+#include <cstdlib>
+#include <iostream>
+#include <string>
+
 #include <roofer/reconstruction/ArrangementBase.hpp>
 #include <roofer/reconstruction/ArrangementBuilder.hpp>
 #include <roofer/reconstruction/cgal_shared_definitions.hpp>
@@ -315,40 +319,66 @@ namespace roofer::reconstruction {
       for (const auto& hole : footprint_.interior_rings()) add_ring(hole);
     }
 
-    // For an intersection (hip/valley) segment, snap each endpoint onto a nearby
-    // eligible corner when (gate 1) the endpoint is within snap_dist of the
-    // corner AND the corner lies close to the segment's supporting line (so the
-    // hip genuinely aims at that corner, not one merely off to the side).
+    // Snap a hip/valley or plane-boundary (eave) segment's endpoints onto nearby
+    // eligible footprint corners so the line terminates exactly at the corner
+    // instead of carving a sliver ("ear") near the eave.
+    //
+    // Gate on the corner's distance to the (finite) *segment body*, NOT to the
+    // endpoint. LineRegulariser extends every line by ~thres_reg_line_ext (3 m)
+    // past where it crosses the footprint, so the endpoint sits ~3 m beyond the
+    // corner and an endpoint-distance gate never fires at realistic thresholds.
+    // A corner near where the line actually crosses the footprint, by contrast,
+    // lies within snap_dist of the segment body. This doubles as the anti-zig-zag
+    // guard: an interior ridge running parallel to (and offset from) an eave is
+    // more than snap_dist from every corner, so it is never yanked over.
     static Segment_2 snap_to_corners(const Segment_2& segment,
                                      const std::vector<Point_2>& corners,
-                                     float snap_dist) {
+                                     float snap_dist, float max_move) {
       if (corners.empty()) return segment;
       double snap_dist_sq = double(snap_dist) * double(snap_dist);
-      EPECK::Line_2 line(segment.source(), segment.target());
-      auto snap_endpoint = [&](const Point_2& e, Point_2& out) -> bool {
-        double best = snap_dist_sq;
+      double max_move_sq = double(max_move) * double(max_move);
+      Point_2 s = segment.source();
+      Point_2 t = segment.target();
+      Segment_2 seg(s, t);
+      // For endpoint e, pick the eligible corner the segment passes closest to on
+      // e's side: within snap_dist of the segment body, and nearer to e than to
+      // the other endpoint (so each corner claims the end it actually terminates).
+      // The endpoint move itself is capped at max_move: LineRegulariser overshoots
+      // each line past the footprint by ~thres_reg_line_ext, so a genuine snap only
+      // needs to retract that overshoot; a larger move means the segment merely
+      // grazes a distant mid-span corner and snapping it would swing the whole line.
+      auto pick = [&](const Point_2& e, const Point_2& other,
+                      Point_2& out) -> bool {
+        double best = 0.0;
         bool found = false;
         for (const auto& c : corners) {
-          double d_line = CGAL::to_double(CGAL::squared_distance(c, line));
-          if (d_line > snap_dist_sq) continue;
-          double d = CGAL::to_double(CGAL::squared_distance(e, c));
-          if (d < best) {
-            best = d;
+          double d_seg = CGAL::to_double(CGAL::squared_distance(c, seg));
+          if (d_seg > snap_dist_sq) continue;
+          double d_e = CGAL::to_double(CGAL::squared_distance(e, c));
+          if (d_e > max_move_sq) continue;  // snap would swing the line too far
+          double d_o = CGAL::to_double(CGAL::squared_distance(other, c));
+          if (d_e > d_o) continue;  // corner belongs to the other endpoint
+          if (!found || d_e < best) {
+            best = d_e;
             out = c;
             found = true;
           }
         }
         return found;
       };
-      Point_2 s = segment.source();
-      Point_2 t = segment.target();
-      Point_2 snapped;
-      if (snap_endpoint(s, snapped)) s = snapped;
-      if (snap_endpoint(t, snapped)) {
-        // avoid collapsing the segment onto a single point
-        if (snapped != s) t = snapped;
+      Point_2 cs, ct;
+      bool snap_s = pick(s, t, cs);
+      bool snap_t = pick(t, s, ct);
+      Point_2 ns = snap_s ? cs : s;
+      Point_2 nt = snap_t ? ct : t;
+      // avoid collapsing the segment onto a single corner: keep the tighter snap
+      if (snap_s && snap_t && ns == nt) {
+        if (CGAL::squared_distance(s, cs) <= CGAL::squared_distance(t, ct))
+          nt = t;
+        else
+          ns = s;
       }
-      return Segment_2(s, t);
+      return Segment_2(ns, nt);
     }
 
    public:
@@ -420,13 +450,47 @@ namespace roofer::reconstruction {
         }
 
         // if (lines_term.is_connected_type(typeid(linereg::Segment_2))) {
+        static const bool snap_dbg =
+            std::getenv("ROOFER_SNAP_DEBUG") != nullptr;
+        // ROOFER_SNAP_MODE = all (default) | bound (eaves only) | isect (hips
+        // only) — experimental toggle to isolate which edge class to snap.
+        static const char* snap_mode_env = std::getenv("ROOFER_SNAP_MODE");
+        static const int snap_mode =
+            (snap_mode_env && std::string(snap_mode_env) == "bound")   ? 1
+            : (snap_mode_env && std::string(snap_mode_env) == "isect") ? 2
+                                                                       : 0;
+        double fp0x = 0.0, fp0y = 0.0;
+        if (snap_dbg && !footprint_.empty()) {
+          fp0x = double(footprint_[0][0]);
+          fp0y = double(footprint_[0][1]);
+        }
         for (size_t i = 0; i < input_edges.size(); ++i) {
           Segment_2 s = input_edges[i];
-          // snap hip/valley (intersection) lines onto a nearby footprint corner
-          if (cfg.snap_hips_to_fp_corners &&
-              i < input_edge_is_intersection.size() &&
-              input_edge_is_intersection[i]) {
-            s = snap_to_corners(s, eligible_corners, cfg.hip_corner_snap_dist);
+          bool is_isect = (i < input_edge_is_intersection.size() &&
+                           input_edge_is_intersection[i]);
+          bool mode_ok = (snap_mode == 0) || (snap_mode == 1 && !is_isect) ||
+                         (snap_mode == 2 && is_isect);
+          // Snap hip/valley (intersection) AND/OR plane-boundary (eave) line
+          // endpoints onto a nearby footprint corner, so they terminate exactly
+          // at the corner instead of carving a sliver ("ear") near the eave.
+          if (cfg.snap_hips_to_fp_corners && mode_ok) {
+            Segment_2 snapped = snap_to_corners(
+                s, eligible_corners, cfg.hip_corner_snap_dist,
+                cfg.line_extension + cfg.hip_corner_snap_dist);
+            if (snap_dbg && (snapped.source() != s.source() ||
+                             snapped.target() != s.target())) {
+              std::cout << "[SNAP] fp0=(" << fp0x << "," << fp0y << ") edge " << i
+                        << (is_isect ? " ISECT " : " BOUND ") << "("
+                        << CGAL::to_double(s.source().x()) << ","
+                        << CGAL::to_double(s.source().y()) << ")-("
+                        << CGAL::to_double(s.target().x()) << ","
+                        << CGAL::to_double(s.target().y()) << ") -> ("
+                        << CGAL::to_double(snapped.source().x()) << ","
+                        << CGAL::to_double(snapped.source().y()) << ")-("
+                        << CGAL::to_double(snapped.target().x()) << ","
+                        << CGAL::to_double(snapped.target().y()) << ")\n";
+            }
+            s = snapped;
           }
           if (cfg.insert_with_snap)
             arr_insert(arrangement, s, cfg.dist_threshold_exp);

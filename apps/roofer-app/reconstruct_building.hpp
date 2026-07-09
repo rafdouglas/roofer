@@ -508,7 +508,8 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
         LineRegulariser->exact_regularised_is_intersection,
         {.snap_hips_to_fp_corners = cfg->snap_hips_to_fp_corners,
          .hip_corner_snap_dist = cfg->hip_corner_snap_dist,
-         .hip_corner_min_edge_length = cfg->hip_corner_min_edge_length});
+         .hip_corner_min_edge_length = cfg->hip_corner_min_edge_length,
+         .line_extension = cfg->thres_reg_line_ext});
     timings["ArrangementBuilder"] =
         std::chrono::high_resolution_clock::now() - t0;
     // logger.debug("Completed ArrangementBuilder");
@@ -534,6 +535,7 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
             .smoothness_multiplier = float(1. - cfg->complexity_factor),
             .use_ground =
                 !building.pointcloud_ground.empty() && cfg->clip_ground,
+            .extend_planes_to_fp = cfg->extend_planes_to_fp,
         });
     timings["ArrangementOptimiser"] =
         std::chrono::high_resolution_clock::now() - t0;

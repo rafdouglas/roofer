@@ -34,8 +34,10 @@ namespace roofer::reconstruction {
     bool insert_lines = true;
     // Snap the endpoints of hip/valley (plane-intersection) lines onto a nearby
     // footprint corner, so they terminate exactly at the corner instead of
-    // carving a sliver ("ear") near the eave.
-    bool snap_hips_to_fp_corners = true;
+    // carving a sliver ("ear") near the eave. Off by default: it is
+    // non-monotonic (can open new gaps on complex footprints). The monotonic
+    // ArrangementOptimiser "extend_planes_to_fp" fix supersedes it for ears.
+    bool snap_hips_to_fp_corners = false;
     // Gate 1: only snap when the hip endpoint is within this distance (m) of the
     // corner.
     float hip_corner_snap_dist = 0.5;
@@ -43,6 +45,12 @@ namespace roofer::reconstruction {
     // both at least this long (m), to avoid snapping to vertices of
     // curved/jagged walls approximated by many short segments.
     float hip_corner_min_edge_length = 1.5;
+    // Line overshoot applied upstream by LineRegulariser (thres_reg_line_ext).
+    // Bounds how far a corner-snap may move an endpoint: max_move =
+    // line_extension + hip_corner_snap_dist. A snap only needs to retract this
+    // overshoot; a larger move means the line merely grazes a distant mid-span
+    // corner, and snapping it would swing the whole line and open a new gap.
+    float line_extension = 3.0;
   };
 
   struct ArrangementBuilderInterface {

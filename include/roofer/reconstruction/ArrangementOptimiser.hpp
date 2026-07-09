@@ -37,6 +37,13 @@ namespace roofer::reconstruction {
     bool use_ground = true;
     bool label_ground_outside_fp = true;
     float z_percentile = 0.9;
+    // Extend roof planes out to the footprint boundary: forbid ground/background
+    // labels on no-data faces that touch the footprint boundary, so the graph-cut
+    // keeps them with their neighbouring roof plane (via the smoothness term)
+    // instead of ejecting them as ground. This eliminates the thin "ear" slivers
+    // between an inset plane-boundary/eave line and the true footprint edge. It is
+    // monotonic: it only ever fills toward the footprint, never retreats a facet.
+    bool extend_planes_to_fp = true;
   };
 
   struct ArrangementOptimiserInterface {

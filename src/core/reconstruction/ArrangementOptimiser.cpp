@@ -26,6 +26,9 @@
 #include <CGAL/property_map.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <limits>
+#include <iostream>
 #include <roofer/reconstruction/ArrangementBase.hpp>
 #include <roofer/reconstruction/ArrangementOptimiser.hpp>
 #include <vector>
@@ -235,6 +238,48 @@ namespace roofer::reconstruction {
         }
       }
 
+      // Extend roof planes out to the footprint boundary (see config docstring):
+      // a no-data face touching the footprint boundary is the "ear" sliver left
+      // between an inset eave line and the true footprint edge. Its data cost is
+      // degenerate (0 for every label, including ground), and the footprint edge
+      // carries no smoothness weight, so the graph-cut is free to eject it as
+      // ground. We forbid ground labels on such faces so it stays with its
+      // neighbouring roof plane and later dissolves into that facet.
+      static const char* extend_fp_env = std::getenv("ROOFER_EXTEND_FP");
+      const bool extend_planes_to_fp =
+          extend_fp_env ? (std::string(extend_fp_env) != "0")
+                        : cfg.extend_planes_to_fp;
+      static const bool extend_dbg =
+          std::getenv("ROOFER_EXTEND_DEBUG") != nullptr;
+      // Candidate selection for the footprint-boundary fill:
+      //   1 = only no-data (empty) faces (safe but rarely fixes the real ears)
+      //   2 = every in-footprint face touching the boundary (fills aggressively
+      //       but forces roof labels onto ground-ish faces, whose extrapolated
+      //       plane dips far below the eave -> downward "skirt" defects)
+      //   3 = faces that hold points AND whose best roof plane fits those points
+      //       within a residual tolerance, so filling extends a plane that is
+      //       actually anchored by data and cannot dip. This is the default.
+      static const char* extend_mode_env = std::getenv("ROOFER_EXTEND_MODE");
+      const int extend_mode = extend_mode_env ? std::atoi(extend_mode_env) : 3;
+      // mode 3: max mean vertical residual (m) of the best-fitting roof plane
+      static const char* extend_diptol_env = std::getenv("ROOFER_EXTEND_DIPTOL");
+      const double extend_diptol =
+          extend_diptol_env ? std::atof(extend_diptol_env) : 0.5;
+      // mode 3: minimum point count for a face to be considered anchored
+      static const char* extend_minpts_env = std::getenv("ROOFER_EXTEND_MINPTS");
+      const size_t extend_minpts =
+          extend_minpts_env ? (size_t)std::atol(extend_minpts_env) : 4;
+      auto touches_fp_boundary = [](Face_handle f) -> bool {
+        if (f->number_of_outer_ccbs() == 0) return false;
+        auto circ = f->outer_ccb();
+        auto curr = circ;
+        do {
+          const auto& tw = curr->twin()->face()->data();
+          if (!tw.in_footprint && !tw.is_footprint_hole) return true;
+        } while (++curr != circ);
+        return false;
+      };
+
       // compute vertex_label_cost (data term)
       // 1 compute for each face the error to each plane
       double max_cost = 0;
@@ -242,20 +287,42 @@ namespace roofer::reconstruction {
       size_t label = 0;
       double cell_area = heightfield.cellSize_ * heightfield.cellSize_;
       std::vector<Face_handle> faces;
+      std::vector<Face_handle> fp_boundary_slivers;
       for (auto face : arr.face_handles()) {
         if (face->data().in_footprint) {
           vec2f polygon;
           arrangementface_to_polygon(face, polygon);
           auto height_points = heightfield.rasterise_polygon(polygon, false);
 
+          double best_roof_vol = std::numeric_limits<double>::max();
+          size_t plane_j = 0;
           for (auto& [plane, plane_id] : points_per_plane) {
-            double volume = cfg.data_multiplier * cell_area *
-                            volume_to_plane(plane, height_points);
+            double raw = volume_to_plane(plane, height_points);
+            double volume = cfg.data_multiplier * cell_area * raw;
             face->data().vertex_label_cost.push_back(volume);
             max_cost = std::max(max_cost, volume);
+            if (plane_j < roofplane_cnt)
+              best_roof_vol = std::min(best_roof_vol, raw);
+            ++plane_j;
           }
           face->data().v_index = face_i++;
           faces.push_back(face);
+          if (extend_planes_to_fp && touches_fp_boundary(face)) {
+            const size_t npts = height_points.size();
+            bool ok;
+            if (extend_mode >= 3) {
+              // fill only when a roof plane actually explains the face's points,
+              // so the extended plane is anchored by data and won't dip
+              double mean_res =
+                  npts ? best_roof_vol / double(npts) : 1e18;
+              ok = npts >= extend_minpts && mean_res < extend_diptol;
+            } else if (extend_mode == 2) {
+              ok = true;
+            } else {
+              ok = height_points.empty();
+            }
+            if (ok) fp_boundary_slivers.push_back(face);
+          }
           if (cfg.preset_labels)
             face->data().label = label;  // assign an initial label
           // also compute average elevation for all inliers (needed for LoD1.3
@@ -269,6 +336,24 @@ namespace roofer::reconstruction {
           for (auto& c : face->data().vertex_label_cost) {
             c = (c / max_cost);
           }
+        }
+      }
+      // forbid ground/background labels on footprint-boundary no-data slivers so
+      // the graph-cut keeps them with a neighbouring roof plane (labels
+      // [roofplane_cnt, points_per_plane.size()) are the ground planes).
+      if (extend_planes_to_fp && !fp_boundary_slivers.empty()) {
+        double roof_max = cfg.do_normalise ? 1.0 : std::max(max_cost, 1.0);
+        double forbid = roof_max * 1e6;
+        for (auto face : fp_boundary_slivers) {
+          for (size_t j = roofplane_cnt;
+               j < face->data().vertex_label_cost.size(); ++j) {
+            face->data().vertex_label_cost[j] = forbid;
+          }
+        }
+        if (extend_dbg) {
+          std::cout << "[EXTEND_FP] forbade ground on "
+                    << fp_boundary_slivers.size()
+                    << " footprint-boundary sliver face(s)\n";
         }
       }
 
@@ -352,6 +437,14 @@ namespace roofer::reconstruction {
         face->data().segid = std::get<1>(points_per_plane[i]);
         face->data().rms_error_to_avg = face->data().vertex_label_cost[i];
         if (i >= roofplane_cnt && cfg.label_ground_outside_fp) {
+          if (extend_dbg) {
+            vec2f poly;
+            arrangementface_to_polygon(face, poly);
+            auto hp = heightfield.rasterise_polygon(poly, false);
+            std::cout << "[EJECT] v_index=" << face->data().v_index
+                      << " label=" << i << " npts=" << hp.size()
+                      << " touches_fp=" << touches_fp_boundary(face) << "\n";
+          }
           face->data().in_footprint = false;
           face->data().is_ground = true;
           LinearRing polygon;
