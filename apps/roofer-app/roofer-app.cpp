@@ -114,7 +114,8 @@ struct BuildingObject {
   fs::path jsonl_path;
   std::optional<float> h_ground;  // without offset
   float h_pc_98p;                 // without offset
-  float h_pc_roof_70p;            // with offset!
+  // without offset; empty when no footprint cell has a point
+  std::optional<float> h_pc_roof_70p;
   bool force_lod11;               // force_lod11 / fallback_lod11
   bool pointcloud_insufficient;
   bool is_glass_roof;
@@ -122,7 +123,7 @@ struct BuildingObject {
   ExtrusionMode extrusion_mode = STANDARD;
   // Why extrusion_mode was chosen, written to the extrusion_reason attribute:
   // roof_planes, forced_lod11, insufficient_points, no_ground_elevation,
-  // plane_detection_error, exception.
+  // plane_detection_error, no_roof_height, roof_height_at_ground, exception.
   std::string extrusion_reason = "roof_planes";
 
   // set in reconstruction

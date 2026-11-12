@@ -79,7 +79,7 @@ struct InputPointcloud {
   std::vector<roofer::ImageMap> building_rasters;
   roofer::veco1f ground_elevations;
   roofer::veco1f terrain_grid_elevations;
-  roofer::vec1f roof_elevations;
+  roofer::veco1f roof_elevations;
   roofer::vec1i acquisition_years;
 
   std::unique_ptr<roofer::misc::RTreeInterface> rtree;
@@ -747,7 +747,12 @@ struct RooferConfigHandler {
                   "roof). `insufficient_points`: too few roof points. "
                   "`no_ground_elevation`: no ground elevation, no geometry. "
                   "`plane_detection_error`: plane detection failed, LoD 1.1 "
-                  "was used. `exception`: reconstruction failed, no geometry"));
+                  "was used. `no_roof_height`: a LoD 1.1 block was needed but "
+                  "no roof height was found, no geometry. "
+                  "`roof_height_at_ground`: a LoD 1.1 block was needed but "
+                  "its roof height is less than 1 m above the ground, no "
+                  "geometry. `exception`: reconstruction failed, no "
+                  "geometry"));
     output_attr_.emplace("pointcloud_unusable",
                          DocAttrib(&cfg_.a_pointcloud_unusable,
                                    "Indicates if the pointcloud was found "

@@ -225,7 +225,8 @@ namespace roofer::misc {
     }
   }
 
-  float computeRoofElevation(const ImageMap& pc, float percentile) {
+  std::optional<float> computeRoofElevation(const ImageMap& pc,
+                                            float percentile) {
     const auto& fp = pc.at("fp").array;
     const auto& h_max = pc.at("max").array;
     const auto& nodata = pc.at("max").nodataval;
@@ -238,7 +239,7 @@ namespace roofer::misc {
       }
     }
     if (h_max_in_fp.size() == 0) {
-      return 0;
+      return std::nullopt;
     }
     // sort the values
     std::sort(h_max_in_fp.begin(), h_max_in_fp.end());

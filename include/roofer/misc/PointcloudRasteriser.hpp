@@ -22,6 +22,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <roofer/common/common.hpp>
 #include <roofer/common/datastructures.hpp>
 #include <unordered_map>
@@ -65,7 +66,10 @@ namespace roofer::misc {
 
   float computePointDensity(const ImageMap& image_bundle);
 
-  float computeRoofElevation(const ImageMap& image_bundle, float percentile);
+  // The given percentile of the per-cell maximum elevation inside the
+  // footprint, or empty when no footprint cell has a point.
+  std::optional<float> computeRoofElevation(const ImageMap& image_bundle,
+                                            float percentile);
 
   // Determine if the two point clouds describe the same object.
   bool isMutated(const ImageMap& a, const ImageMap& b,

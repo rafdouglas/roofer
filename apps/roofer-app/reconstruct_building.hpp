@@ -244,8 +244,13 @@ std::unordered_map<int, roofer::Mesh> extrude_lod22(
   return ArrangementExtruder->multisolid;
 }
 
-void extrude_lod11(BuildingObject& building, float extrusion_h,
-                   RooferConfig* cfg) {
+// A LoD 1.1 block whose top is less than this many metres above h_ground is
+// the ground itself (e.g. a sports field), not a roof. Same value as the
+// downstream pipeline's min_height_above_ground_m default.
+constexpr float LOD11_MIN_HEIGHT_ABOVE_GROUND = 1.0f;
+
+void extrude_lod11_block(BuildingObject& building, float extrusion_h,
+                         RooferConfig* cfg) {
   auto SimplePolygonExtruder =
       roofer::reconstruction::createSimplePolygonExtruder();
   SimplePolygonExtruder->compute(building.footprint, *building.h_ground,
@@ -272,7 +277,28 @@ void extrude_lod11(BuildingObject& building, float extrusion_h,
 #endif
 
   building.extrusion_mode = LOD11_FALLBACK;
-  building.roof_elevation_70p = building.h_pc_roof_70p + building.z_offset;
+  // no footprint cell with points: leave the attribute empty
+  if (building.h_pc_roof_70p.has_value()) {
+    building.roof_elevation_70p = *building.h_pc_roof_70p + building.z_offset;
+  }
+}
+
+// Build a LoD 1.1 block at extrusion_h (same local frame as h_ground). When
+// there is no height, or the height is at the ground, write no geometry: the
+// building is skipped like one without a ground elevation.
+void extrude_lod11(BuildingObject& building, std::optional<float> extrusion_h,
+                   RooferConfig* cfg) {
+  if (!extrusion_h.has_value()) {
+    building.extrusion_mode = SKIP;
+    building.extrusion_reason = "no_roof_height";
+    return;
+  }
+  if (*extrusion_h - *building.h_ground < LOD11_MIN_HEIGHT_ABOVE_GROUND) {
+    building.extrusion_mode = SKIP;
+    building.extrusion_reason = "roof_height_at_ground";
+    return;
+  }
+  extrude_lod11_block(building, *extrusion_h, cfg);
 }
 
 void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
@@ -323,13 +349,15 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
     // Still emit a LoD 1.1 block model (so the building has geometry and a roof
     // elevation) rather than nothing. This needs a ground elevation for the
     // floor; for the roof height prefer an explicit fallback, otherwise use the
-    // raster-derived 70th-percentile roof elevation, which is valid whenever
+    // raster-derived 70th-percentile roof elevation, which exists whenever
     // any points exist in the footprint. Without a ground elevation no geometry
-    // can be built, so the building is left empty.
+    // can be built, so the building is left empty; extrude_lod11 also leaves
+    // it empty when there is no roof height or the height is at the ground.
     if (building.h_ground.has_value()) {
-      building.extrusion_mode = LOD11_FALLBACK;
       extrude_lod11(building,
-                    building.roof_h_fallback.value_or(building.h_pc_roof_70p),
+                    building.roof_h_fallback.has_value()
+                        ? building.roof_h_fallback
+                        : building.h_pc_roof_70p,
                     cfg);
     }
     return;
@@ -380,7 +408,7 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
         building.extrusion_reason = "insufficient_points";
         building.pointcloud_insufficient = true;
         if (building.roof_h_fallback.has_value()) {
-          extrude_lod11(building, *building.roof_h_fallback, cfg);
+          extrude_lod11(building, building.roof_h_fallback, cfg);
         }
         return;
       }
