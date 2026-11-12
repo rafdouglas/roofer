@@ -19,6 +19,23 @@
 // Author(s):
 // Ravi Peters
 #pragma once
+// Clear the per-tile data of the input pointclouds. Also called before
+// cropping, because a tile aborted by an exception skips the final clear and
+// the cropper appends to (or resizes) these vectors for the next tile.
+void clear_tile_state(std::vector<InputPointcloud>& input_pointclouds) {
+  for (auto& ipc : input_pointclouds) {
+    ipc.nodata_radii.clear();
+    ipc.nodata_fractions.clear();
+    ipc.pt_densities.clear();
+    ipc.nodata_circles.clear();
+    ipc.building_clouds.clear();
+    ipc.building_rasters.clear();
+    ipc.ground_elevations.clear();
+    ipc.terrain_grid_elevations.clear();
+    ipc.acquisition_years.clear();
+  }
+}
+
 bool crop_tile(const roofer::TBox<double>& tile,
                std::vector<InputPointcloud>& input_pointclouds,
                BuildingTile& output_building_tile, const RooferConfig& cfg,
@@ -50,10 +67,10 @@ bool crop_tile(const roofer::TBox<double>& tile,
     return false;
   }
 
+  // Errors below are thrown, not exit()-ed: the cropper thread catches them,
+  // drops this tile and counts it as failed, while other threads keep writing.
   if (!pj->data_offset.has_value()) {
-    logger.error("No data offset set after reading inputs");
-    exit(1);
-    return false;
+    throw std::runtime_error("No data offset set after reading inputs");
   }
 
   // get yoc attribute vector (nullptr if it does not exist)
@@ -83,6 +100,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
       polygon_extent.pmax[0], polygon_extent.pmax[1], polygon_extent.pmax[2]));
 
   // Crop all pointclouds
+  clear_tile_state(input_pointclouds);
   for (auto& ipc : input_pointclouds) {
     logger.info("Cropping pointcloud {}...", ipc.name);
 
@@ -182,11 +200,10 @@ bool crop_tile(const roofer::TBox<double>& tile,
                                               footprints[i],
                                               &ipc.nodata_radii[i], &nodata_c);
         } catch (const std::exception& e) {
-          // logger.error(
-          exit(1);
-          //     "Failed to compute_nodata_circle in crop_tile for {}, setting "
-          //     "ipc.nodata_radii[i] = 0, what(): {}",
-          //     ipc.paths, e.what());
+          logger.error(
+              "Failed to compute_nodata_circle in crop_tile for footprint {} "
+              "of pointcloud {}, setting its nodata radius to 0, what(): {}",
+              i, ipc.name, e.what());
           ipc.nodata_radii[i] = 0;
         }
         if (cfg.write_index) {
@@ -300,8 +317,8 @@ bool crop_tile(const roofer::TBox<double>& tile,
 
     // this is a sanity check and should never happen
     if (!selected) {
-      logger.error("Unable to select pointcloud");
-      exit(1);
+      throw std::runtime_error(
+          fmt::format("Unable to select pointcloud for building {}", bid));
     }
 
     // check if yoc_attribute indicates this building to be built after selected
@@ -410,8 +427,8 @@ bool crop_tile(const roofer::TBox<double>& tile,
                   bid);
             }
           } else {
-            logger.error("No h_ground attribute found");
-            exit(1);
+            throw std::runtime_error(fmt::format(
+                "No h_ground attribute '{}' found", cfg.h_terrain_attribute));
           }
         }
       } else if (cfg.h_terrain_strategy == TerrainStrategy::USER) {
@@ -428,8 +445,8 @@ bool crop_tile(const roofer::TBox<double>& tile,
                 "Falling back to minimum tile elevation for building {}", bid);
           }
         } else {
-          logger.error("No h_ground attribute found");
-          exit(1);
+          throw std::runtime_error(fmt::format(
+              "No h_ground attribute '{}' found", cfg.h_terrain_attribute));
         }
       }
       if (h_roof_fallback_vec) {
@@ -547,18 +564,7 @@ bool crop_tile(const roofer::TBox<double>& tile,
       }
     }
   }
-  // clear input_pointclouds data
-  for (auto& ipc : input_pointclouds) {
-    ipc.nodata_radii.clear();
-    ipc.nodata_fractions.clear();
-    ipc.pt_densities.clear();
-    ipc.nodata_circles.clear();
-    ipc.building_clouds.clear();
-    ipc.building_rasters.clear();
-    ipc.ground_elevations.clear();
-    ipc.terrain_grid_elevations.clear();
-    ipc.acquisition_years.clear();
-  }
+  clear_tile_state(input_pointclouds);
 
   return true;
 }
