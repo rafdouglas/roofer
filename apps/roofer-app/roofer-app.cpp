@@ -291,6 +291,12 @@ std::vector<roofer::TBox<double>> create_tiles(roofer::TBox<double>& roi,
   return tiles;
 }
 
+// Exit code when the run finished but some tile crops or building/tile writes
+// failed, so the output is incomplete. The catastosolare pipeline relies on
+// this exact value to treat an incomplete output as a warning instead of a
+// fatal error; do not change it without updating the pipeline.
+constexpr int EXIT_INCOMPLETE_OUTPUT = 3;
+
 int main(int argc, const char* argv[]) {
   // auto cmdl = argh::parser({"-c", "--config"});
   // cmdl.add_params({"trace-interval", "-j", "--jobs"});
@@ -521,7 +527,7 @@ int main(int argc, const char* argv[]) {
   std::atomic<size_t> serialized_tiles_cnt = 0;
   std::atomic<size_t> serialized_buildings_cnt = 0;
   // Tiles or buildings missing from the output (failed crop or failed write).
-  // Any such failure makes roofer exit with EXIT_FAILURE.
+  // Any such failure makes roofer exit with EXIT_INCOMPLETE_OUTPUT.
   std::atomic<size_t> output_failures_cnt = 0;
   std::optional<std::thread> tracer_thread;
 
@@ -1151,11 +1157,11 @@ int main(int argc, const char* argv[]) {
   }
 
   if (output_failures_cnt.load() > 0) {
+    // Keep this line format stable: the catastosolare pipeline parses it.
     logger.error(
-        "Output is incomplete: {} failed tile crops or building writes, see "
-        "the errors above",
+        "Output is incomplete: {} failed tile crops or building writes",
         output_failures_cnt.load());
-    return EXIT_FAILURE;
+    return EXIT_INCOMPLETE_OUTPUT;
   }
   return EXIT_SUCCESS;
 }
