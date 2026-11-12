@@ -314,6 +314,9 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
   if ((building.pointcloud_insufficient && cfg->clear_if_insufficient) ||
       !building.h_ground.has_value()) {
     building.extrusion_mode = SKIP;
+    building.extrusion_reason = building.h_ground.has_value()
+                                    ? "insufficient_points"
+                                    : "no_ground_elevation";
   }
 
   if (building.extrusion_mode == SKIP) {
@@ -331,6 +334,7 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
     }
     return;
   } else if (building.extrusion_mode == LOD11_FALLBACK) {
+    building.extrusion_reason = "forced_lod11";
     extrude_lod11(building, building.h_pc_roof_70p, cfg);
     return;
   } else if (building.extrusion_mode == STANDARD) {
@@ -373,6 +377,7 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
                                      PlaneDetector->roof_type == "no planes";
       if (pointcloud_insufficient) {
         building.extrusion_mode = SKIP;
+        building.extrusion_reason = "insufficient_points";
         building.pointcloud_insufficient = true;
         if (building.roof_h_fallback.has_value()) {
           extrude_lod11(building, *building.roof_h_fallback, cfg);
@@ -384,6 +389,7 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
       // region-count limit, but also CGAL preconditions, allocation failures,
       // etc.) degrades gracefully to a LoD 1.1 block model rather than failing
       // the building outright.
+      building.extrusion_reason = "plane_detection_error";
       extrude_lod11(building, building.h_pc_roof_70p, cfg);
       logger.warning("[reconstructor] {}, LoD1.1 fallback: {}",
                      building.jsonl_path.string(), e.what());

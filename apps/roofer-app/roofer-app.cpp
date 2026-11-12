@@ -120,6 +120,10 @@ struct BuildingObject {
   bool is_glass_roof;
   std::optional<float> roof_h_fallback;
   ExtrusionMode extrusion_mode = STANDARD;
+  // Why extrusion_mode was chosen, written to the extrusion_reason attribute:
+  // roof_planes, forced_lod11, insufficient_points, no_ground_elevation,
+  // plane_detection_error, exception.
+  std::string extrusion_reason = "roof_planes";
 
   // set in reconstruction
   // optionals may not get assigned a valid value
@@ -705,6 +709,7 @@ int main(int argc, const char* argv[]) {
               building_object_ref.building.multisolids_lod22.clear();
               building_object_ref.progress = RECONSTRUCTION_FAILED;
               building_object_ref.building.extrusion_mode = FAIL;
+              building_object_ref.building.extrusion_reason = "exception";
               auto& logger = roofer::logger::Logger::get_logger();
               logger.warning(
                   "[reconstructor] reconstruction failed for: {}. Exception: "
@@ -716,6 +721,7 @@ int main(int argc, const char* argv[]) {
               building_object_ref.building.multisolids_lod22.clear();
               building_object_ref.progress = RECONSTRUCTION_FAILED;
               building_object_ref.building.extrusion_mode = FAIL;
+              building_object_ref.building.extrusion_reason = "exception";
               auto& logger = roofer::logger::Logger::get_logger();
               logger.warning(
                   "[reconstructor] reconstruction failed for: {}. Unknown "
@@ -1028,6 +1034,9 @@ int main(int argc, const char* argv[]) {
                 attrow.insert(handler.cfg_.a_extrusion_mode,
                               extrusion_mode_str);
               }
+              if (!handler.cfg_.a_extrusion_reason.empty())
+                attrow.insert(handler.cfg_.a_extrusion_reason,
+                              building.extrusion_reason);
 
               std::unordered_map<int, roofer::Mesh>* ms12 = nullptr;
               std::unordered_map<int, roofer::Mesh>* ms13 = nullptr;

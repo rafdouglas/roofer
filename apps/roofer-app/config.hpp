@@ -208,6 +208,7 @@ struct RooferConfig {
   std::string a_slope = "rf_slope";
   std::string a_azimuth = "rf_azimuth";
   std::string a_extrusion_mode = "rf_extrusion_mode";
+  std::string a_extrusion_reason = "rf_extrusion_reason";
   std::string a_pointcloud_unusable = "rf_pointcloud_unusable";
 };
 
@@ -737,6 +738,16 @@ struct RooferConfigHandler {
             "for the building. `standard`: the regular LoD 1.2, 1.3 or 2.2 "
             "extrusion. `lod11_fallback`: all geometry was substituted with an "
             "LoD 1.1 extrusion. `skip`: no 3D geometry was generated"));
+    output_attr_.emplace(
+        "extrusion_reason",
+        DocAttrib(&cfg_.a_extrusion_reason,
+                  "Why the extrusion mode was chosen. `roof_planes`: roof "
+                  "planes were reconstructed. `forced_lod11`: LoD 1.1 was "
+                  "forced (attribute, area, pointcloud setting or glass "
+                  "roof). `insufficient_points`: too few roof points. "
+                  "`no_ground_elevation`: no ground elevation, no geometry. "
+                  "`plane_detection_error`: plane detection failed, LoD 1.1 "
+                  "was used. `exception`: reconstruction failed, no geometry"));
     output_attr_.emplace("pointcloud_unusable",
                          DocAttrib(&cfg_.a_pointcloud_unusable,
                                    "Indicates if the pointcloud was found "
