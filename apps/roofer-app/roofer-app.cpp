@@ -516,6 +516,9 @@ int main(int argc, const char* argv[]) {
   std::atomic<size_t> sorted_buildings_cnt = 0;
   std::atomic<size_t> serialized_tiles_cnt = 0;
   std::atomic<size_t> serialized_buildings_cnt = 0;
+  // Tiles or buildings missing from the output (failed crop or failed write).
+  // Any such failure makes roofer exit with EXIT_FAILURE.
+  std::atomic<size_t> output_failures_cnt = 0;
   std::optional<std::thread> tracer_thread;
 
   std::thread reconstructor_thread;
@@ -592,9 +595,11 @@ int main(int argc, const char* argv[]) {
           cropped_pending.notify_one();
         }
       } catch (const std::exception& e) {
+        ++output_failures_cnt;
         logger.error("[cropper] Failed to crop tile {}. {}", building_tile.id,
                      e.what());
       } catch (...) {
+        ++output_failures_cnt;
         logger.error("[cropper] Failed to crop tile {}. Unknown exception.",
                      building_tile.id);
       }
@@ -1060,6 +1065,7 @@ int main(int argc, const char* argv[]) {
               }
               ++serialized_buildings_cnt;
             } catch (const std::exception& e) {
+              ++output_failures_cnt;
               logger.error("[serializer] Failed to serialize {}. {}",
                            building.jsonl_path.string(), e.what());
             }
@@ -1103,4 +1109,13 @@ int main(int argc, const char* argv[]) {
         "not empty, it still contains {} items",
         reconstructed_buildings.size());
   }
+
+  if (output_failures_cnt.load() > 0) {
+    logger.error(
+        "Output is incomplete: {} failed tile crops or building writes, see "
+        "the errors above",
+        output_failures_cnt.load());
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
 }
