@@ -123,7 +123,8 @@ struct BuildingObject {
   ExtrusionMode extrusion_mode = STANDARD;
   // Why extrusion_mode was chosen, written to the extrusion_reason attribute:
   // roof_planes, forced_lod11, insufficient_points, no_ground_elevation,
-  // plane_detection_error, no_roof_height, roof_height_at_ground, exception.
+  // plane_detection_error, no_roof_height, roof_height_at_ground,
+  // footprint_labelled_ground, exception.
   std::string extrusion_reason = "roof_planes";
 
   // set in reconstruction

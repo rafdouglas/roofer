@@ -751,6 +751,8 @@ struct RooferConfigHandler {
                   "no roof height was found, no geometry. "
                   "`roof_height_at_ground`: a LoD 1.1 block was needed but "
                   "its roof height is less than 1 m above the ground, no "
+                  "geometry. `footprint_labelled_ground`: roof planes were "
+                  "found but the whole footprint was labelled as ground, no "
                   "geometry. `exception`: reconstruction failed, no "
                   "geometry"));
     output_attr_.emplace("pointcloud_unusable",

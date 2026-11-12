@@ -607,6 +607,27 @@ void reconstruct_building(BuildingObject& building, RooferConfig* cfg) {
     }
     timings["extrude"] = std::chrono::high_resolution_clock::now() - t0;
 
+    // The optimiser can label every face of the footprint as ground (few roof
+    // points, many ground points, e.g. a small canopy). Such faces are moved
+    // outside the footprint and nothing is extruded. Say so instead of
+    // reporting a standard reconstruction with volume 0.
+    const bool no_solid = (!cfg->lod_12 || building.multisolids_lod12.empty()) &&
+                          (!cfg->lod_13 || building.multisolids_lod13.empty()) &&
+                          (!cfg->lod_22 || building.multisolids_lod22.empty());
+    if (no_solid) {
+      building.extrusion_mode = SKIP;
+      building.extrusion_reason = "footprint_labelled_ground";
+      building.rmse_lod12.reset();
+      building.rmse_lod13.reset();
+      building.rmse_lod22.reset();
+      building.volume_lod12.reset();
+      building.volume_lod13.reset();
+      building.volume_lod22.reset();
+      building.val3dity_lod12.reset();
+      building.val3dity_lod13.reset();
+      building.val3dity_lod22.reset();
+    }
+
     std::string timings_str =
         fmt::format("[reconstructor t] {} (", building.jsonl_path.string());
     for (const auto& [key, value] : timings) {
