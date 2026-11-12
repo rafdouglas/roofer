@@ -159,7 +159,11 @@ namespace roofer::io {
     void add_point(arr3f point, int point_class, int acqusition_year) {
       // look up grid index cell and do pip for all polygons retreived from that
       // cell
-      min_ground_elevation = std::min(min_ground_elevation, point[2]);
+      // The tile minimum is the last-resort h_ground fallback, so only ground
+      // points may lower it: one low noise point or water return must not.
+      if (point_class == ground_class) {
+        min_ground_elevation = std::min(min_ground_elevation, point[2]);
+      }
 
       size_t lincoord = pindex.getLinearCoord(point[0], point[1]);
       if (lincoord >= pindex_vals.size() || lincoord < 0) {
