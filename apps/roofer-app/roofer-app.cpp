@@ -905,9 +905,14 @@ int main(int argc, const char* argv[]) {
             CityJsonWriter->translate_z_ =
                 (*building_tile.proj_helper->data_offset)[2];
           } else {
-            throw std::runtime_error(fmt::format(
-                "Tile {} has no data offset, cannot write to cityjson",
-                building_tile.id));
+            // an exception here would escape the thread (std::terminate)
+            ++output_failures_cnt;
+            logger.error(
+                "[serializer] Tile {} has no data offset, cannot write to "
+                "cityjson",
+                building_tile.id);
+            pending_serialized.pop_front();
+            continue;
           }
           CityJsonWriter->scale_x_ = handler.cfg_.cj_scale[0];
           CityJsonWriter->scale_y_ = handler.cfg_.cj_scale[1];
@@ -921,8 +926,16 @@ int main(int argc, const char* argv[]) {
             auto jsonl_tile_path =
                 fs::path(handler.cfg_.output_path) /
                 fmt::format("{:06d}_{:06d}.city.jsonl", minx, miny);
-            fs::create_directories(jsonl_tile_path.parent_path());
+            std::error_code mkdir_ec;  // a failure shows up as open failure
+            fs::create_directories(jsonl_tile_path.parent_path(), mkdir_ec);
             ofs.open(jsonl_tile_path);
+            if (!ofs.is_open()) {
+              ++output_failures_cnt;
+              logger.error("[serializer] Tile {}: cannot open {} for writing",
+                           building_tile.id, jsonl_tile_path.string());
+              pending_serialized.pop_front();
+              continue;
+            }
             if (!handler.cfg_.omit_metadata)
               CityJsonWriter->write_metadata(
                   ofs, project_srs.get(), building_tile.extent,
@@ -932,22 +945,30 @@ int main(int argc, const char* argv[]) {
               std::string metadata_json_file = fmt::format(
                   fmt::runtime(handler.cfg_.metadata_json_file_spec),
                   fmt::arg("path", handler.cfg_.output_path));
-              fs::create_directories(
-                  fs::path(metadata_json_file).parent_path());
+              std::error_code mkdir_ec;  // a failure shows up as open failure
+              fs::create_directories(fs::path(metadata_json_file).parent_path(),
+                                     mkdir_ec);
               ofs.open(metadata_json_file);
               CityJsonWriter->write_metadata(
                   ofs, project_srs.get(), building_tile.extent,
                   {.identifier = std::to_string(building_tile.id)});
               ofs.close();
+              if (ofs.fail()) {
+                ++output_failures_cnt;
+                logger.error("[serializer] Tile {}: failed to write {}",
+                             building_tile.id, metadata_json_file);
+              }
             }
           }
 
           for (auto& building : building_tile.buildings) {
-            if (handler.cfg_.split_cjseq) {
-              fs::create_directories(building.jsonl_path.parent_path());
-              ofs.open(building.jsonl_path);
-            }
             try {
+              if (handler.cfg_.split_cjseq) {
+                fs::create_directories(building.jsonl_path.parent_path());
+                ofs.open(building.jsonl_path);
+                if (!ofs.is_open())
+                  throw std::runtime_error("cannot open file for writing");
+              }
               auto attrow = roofer::AttributeMapRow(building_tile.attributes,
                                                     building.attribute_index);
 
@@ -1062,16 +1083,26 @@ int main(int argc, const char* argv[]) {
                                             ms22, attrow);
               if (handler.cfg_.split_cjseq) {
                 ofs.close();
+                if (ofs.fail())
+                  throw std::runtime_error("failed to write file");
               }
               ++serialized_buildings_cnt;
             } catch (const std::exception& e) {
               ++output_failures_cnt;
               logger.error("[serializer] Failed to serialize {}. {}",
                            building.jsonl_path.string(), e.what());
+              // a file left open would make the next building's open() fail
+              if (handler.cfg_.split_cjseq) ofs.close();
             }
           }
           if (!handler.cfg_.split_cjseq) {
             ofs.close();
+            // write errors (e.g. a full disk) only show up in the stream state
+            if (ofs.fail()) {
+              ++output_failures_cnt;
+              logger.error("[serializer] Tile {}: failed to write output file",
+                           building_tile.id);
+            }
           }
           ++serialized_tiles_cnt;
           logger.info("[serializer] Tile {}: wrote {} buildings",
